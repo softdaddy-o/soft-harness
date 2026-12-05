@@ -69,3 +69,20 @@ test('export: state-managed instructions still regenerate when harness sources a
 
     assert.deepEqual(plan.map((entry) => entry.relativePath), ['GEMINI.md']);
 });
+
+test('export: optional principles digest is exported only when the file exists', () => {
+    const root = makeTempDir('soft-harness-export-digest-');
+    writeUtf8(path.join(root, '.harness', 'HARNESS.md'), '# Shared');
+    writeUtf8(path.join(root, '.harness', 'llm', 'codex.md'), '# Codex');
+    const state = { assets: { instructions: [] } };
+
+    exportInstructions(root, { state });
+    assert.doesNotMatch(readUtf8(path.join(root, 'CLAUDE.md')), /principles-digest/);
+    assert.doesNotMatch(readUtf8(path.join(root, 'AGENTS.md')), /principles-digest/);
+
+    writeUtf8(path.join(root, '.harness', 'principles-digest.md'), '## Principles\nP-1 keep');
+    exportInstructions(root, { state });
+    assert.match(readUtf8(path.join(root, 'CLAUDE.md')), /@\.harness\/principles-digest\.md/);
+    assert.match(readUtf8(path.join(root, 'AGENTS.md')), /BEGIN principles-digest\.md/);
+    assert.match(readUtf8(path.join(root, 'AGENTS.md')), /P-1 keep/);
+});

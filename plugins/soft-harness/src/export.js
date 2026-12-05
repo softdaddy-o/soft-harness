@@ -5,6 +5,10 @@ const { hashString } = require('./hash');
 const { buildConcatStub, buildImportStub } = require('./stubs');
 const { areInstructionsExternal, excludedInstructionLlms } = require('./harness-config');
 
+// A generated, optional source: exported (Claude import / Codex inline) only when the file exists,
+// so a harness without it keeps byte-identical instruction files.
+const OPTIONAL_PRINCIPLES_DIGEST = '.harness/principles-digest.md';
+
 function buildInstructionExports(rootDir, options) {
     // Every instruction path funnels through here — export, drift detection,
     // pull-back and state all derive from this list — so one guard covers them
@@ -148,11 +152,12 @@ function getInstructionSourceEntries(rootDir, llm) {
     const sources = [
         { source: '.harness/HARNESS.md', blockPath: 'HARNESS.md' },
         { source: '.harness/memory/shared.md', blockPath: 'memory/shared.md' },
+        { source: OPTIONAL_PRINCIPLES_DIGEST, blockPath: 'principles-digest.md', optional: true },
         { source: `.harness/llm/${llm}.md`, blockPath: `llm/${llm}.md` },
         { source: `.harness/memory/llm/${llm}.md`, blockPath: `memory/llm/${llm}.md` }
     ];
 
-    return sources.map((entry) => {
+    return sources.filter((entry) => !entry.optional || exists(path.join(rootDir, entry.source))).map((entry) => {
         const absolutePath = path.join(rootDir, entry.source);
         const present = exists(absolutePath);
         return {
