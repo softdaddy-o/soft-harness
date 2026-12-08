@@ -82,7 +82,7 @@ Remember options:
 Opencode options:
   --root=<path>                      Export for an explicit root instead of the current directory
   --account                          Export for the current account home directory
-  --dry-run                          Report planned changes and write nothing
+  --dry-run, -n                      Report planned changes and write nothing
 
 Organize options:
   --partition-memory                 Classify Claude/Codex memory entries and apply migration
@@ -571,6 +571,9 @@ function runOpencode(args) {
     const { exportOpencode, formatOpencodeReport } = require('./opencode');
     try {
         const dryRun = args.includes('--dry-run') || args.includes('-n');
+        if (!args.includes('--account') && !args.some((arg) => arg.startsWith('--root='))) {
+            throw new Error('give --account or --root=<path>; OpenCode reads agents only from ~/.config/opencode');
+        }
         const rootDir = resolveCommandRoot(process.cwd(), { account: args.includes('--account'), root: parseCommandRootArgs(args) });
         process.stdout.write(formatOpencodeReport(exportOpencode(rootDir, { dryRun }), dryRun));
         return 0;

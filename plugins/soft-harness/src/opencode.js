@@ -1,3 +1,4 @@
+const os = require('node:os');
 const path = require('node:path');
 const YAML = require('./yaml-lite');
 const { createBackup } = require('./backup');
@@ -21,14 +22,14 @@ const MODEL_PATTERN = /^[^/#]+\/[^#]+(?:#[^#]+)?$/;
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
 function splitFrontmatter(text) {
-    const normalized = text.replace(/\r\n/g, '\n');
-    const match = normalized.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
+    const normalized = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+    const match = normalized.match(/^---\n(?:([\s\S]*?)\n)?---\n?([\s\S]*)$/);
     if (!match) {
         return { frontmatter: {}, body: normalized };
     }
     let frontmatter = {};
     try {
-        frontmatter = YAML.parse(match[1]) || {};
+        frontmatter = YAML.parse(match[1] || '') || {};
     } catch (error) {
         frontmatter = {};
     }
@@ -48,13 +49,19 @@ function convertClaudeAgent(fileName, text) {
     lines.push(`description: ${JSON.stringify(String(description).replace(/\s+/g, ' ').trim())}`);
     lines.push('mode: subagent');
     if (typeof frontmatter.model === 'string' && MODEL_PATTERN.test(frontmatter.model)) {
-        lines.push(`model: ${frontmatter.model}`);
+        lines.push(`model: ${JSON.stringify(frontmatter.model)}`);
     }
     if (typeof frontmatter.color === 'string' && HEX_COLOR.test(frontmatter.color)) {
         lines.push(`color: ${JSON.stringify(frontmatter.color)}`);
     }
     lines.push('---');
     return { id, content: `${lines.join('\n')}\n${MANAGED_MARKER}\n${body.replace(/^\n+/, '')}` };
+}
+
+// Managed means the marker is the first line after the frontmatter, where the
+// converter puts it, not merely quoted somewhere in a hand-written file.
+function isManaged(text) {
+    return /^---\r?\n[\s\S]*?\r?\n---\r?\n<!-- soft-harness:opencode-agent -->/.test(text);
 }
 
 function readAgentBucket(dir) {
@@ -82,8 +89,13 @@ function planOpencodeAgents(rootDir) {
         }
     }
     const planned = [];
+    const seen = new Set();
     for (const [name, text] of sources) {
         const converted = convertClaudeAgent(name, text);
+        if (!converted.id || seen.has(converted.id)) {
+            continue;
+        }
+        seen.add(converted.id);
         planned.push({
             id: converted.id,
             target: path.posix.join(AGENTS_DIR, `${converted.id}.md`),
@@ -91,6 +103,15 @@ function planOpencodeAgents(rootDir) {
         });
     }
     return planned;
+}
+
+// The account root is written as ~/ so the entry survives a moved home; any
+// other root gets the absolute path of the file that was actually checked.
+function instructionsEntry(rootDir) {
+    if (path.resolve(rootDir) === path.resolve(os.homedir())) {
+        return ACCOUNT_INSTRUCTIONS;
+    }
+    return path.join(path.resolve(rootDir), '.codex', 'AGENTS.md');
 }
 
 function planOpencodeConfig(rootDir) {
@@ -104,14 +125,21 @@ function planOpencodeConfig(rootDir) {
     } catch (error) {
         return { action: 'skip', reason: `opencode.json is not plain JSON (${error.message})` };
     }
-    const instructions = Array.isArray(config.instructions) ? config.instructions : [];
-    if (instructions.includes(ACCOUNT_INSTRUCTIONS)) {
+    if (!config || typeof config !== 'object' || Array.isArray(config)) {
+        return { action: 'skip', reason: 'opencode.json root is not an object' };
+    }
+    if (config.instructions !== undefined && !Array.isArray(config.instructions)) {
+        return { action: 'skip', reason: 'opencode.json instructions is not an array' };
+    }
+    const instructions = config.instructions || [];
+    const entry = instructionsEntry(rootDir);
+    if (instructions.includes(entry)) {
         return { action: 'unchanged' };
     }
     if (!exists(path.join(rootDir, '.codex', 'AGENTS.md'))) {
         return { action: 'skip', reason: 'no ~/.codex/AGENTS.md to point at' };
     }
-    config.instructions = instructions.concat(ACCOUNT_INSTRUCTIONS);
+    config.instructions = instructions.concat(entry);
     return { action: 'add-instructions', config };
 }
 
@@ -131,7 +159,7 @@ function exportOpencode(rootDir, options) {
                 result.unchanged.push(entry.target);
                 continue;
             }
-            if (!current.includes(MANAGED_MARKER)) {
+            if (!isManaged(current)) {
                 result.keptUnmanaged.push(entry.target);
                 continue;
             }
@@ -147,7 +175,7 @@ function exportOpencode(rootDir, options) {
             if (!item.isFile() || plannedTargets.has(target)) {
                 continue;
             }
-            if (readUtf8(path.join(agentsAbsolute, item.name)).includes(MANAGED_MARKER)) {
+            if (isManaged(readUtf8(path.join(agentsAbsolute, item.name)))) {
                 backupPaths.push(target);
                 actions.push({ kind: 'remove', target });
             }

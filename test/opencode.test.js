@@ -30,7 +30,7 @@ test('opencode: convert drops the model alias and named color, sets subagent mod
 
 test('opencode: convert keeps a provider/model and a hex color', () => {
     const converted = convertClaudeAgent('a.md', '---\ndescription: d\nmodel: anthropic/claude-sonnet-5-5#high\ncolor: "#ff6b6b"\n---\nbody\n');
-    assert.match(converted.content, /model: anthropic\/claude-sonnet-5-5#high/);
+    assert.ok(converted.content.includes('model: "anthropic/claude-sonnet-5-5#high"'));
     assert.match(converted.content, /color: "#ff6b6b"/);
 });
 
@@ -49,7 +49,7 @@ test('opencode: export writes agents, adds the instructions entry, and is idempo
     assert.deepEqual(first.written.sort(), ['.config/opencode/agents/one.md', '.config/opencode/agents/two.md']);
     assert.equal(first.config.action, 'add-instructions');
     const config = JSON.parse(readUtf8(path.join(home, '.config', 'opencode', 'opencode.json')));
-    assert.deepEqual(config.instructions, ['~/.codex/AGENTS.md']);
+    assert.deepEqual(config.instructions, [path.join(path.resolve(home), '.codex', 'AGENTS.md')]);
     assert.equal(config.model, 'x/y');
 
     const second = exportOpencode(home, {});
@@ -89,4 +89,18 @@ test('opencode: a missing codex AGENTS.md or non-JSON config leaves the config a
     writeUtf8(path.join(home, '.codex', 'AGENTS.md'), 'rules');
     writeUtf8(path.join(home, '.config', 'opencode', 'opencode.json'), '{ // jsonc\n}');
     assert.equal(exportOpencode(home, {}).config.action, 'skip');
+});
+
+test('opencode: BOM, empty frontmatter and slug collisions are handled; a quoted marker is not ownership', () => {
+    const bom = convertClaudeAgent('b.md', '\uFEFF---\ndescription: with bom\n---\nbody\n');
+    assert.match(bom.content, /description: "with bom"/);
+    const empty = convertClaudeAgent('e.md', '---\n---\nbody\n');
+    assert.ok(!empty.content.includes('\n---\n---'));
+    const home = makeHome();
+    writeUtf8(path.join(home, '.harness', 'agents', 'claude', 'Foo Bar.md'), '---\ndescription: a\n---\nA\n');
+    writeUtf8(path.join(home, '.harness', 'agents', 'claude', 'foo-bar.md'), '---\ndescription: b\n---\nB\n');
+    const result = exportOpencode(home, { dryRun: true });
+    assert.equal(result.written.filter((t) => t.endsWith('foo-bar.md')).length, 1);
+    writeUtf8(path.join(home, '.config', 'opencode', 'agents', 'one.md'), `mine\n${MANAGED_MARKER}\n`);
+    assert.deepEqual(exportOpencode(home, {}).keptUnmanaged, ['.config/opencode/agents/one.md']);
 });
