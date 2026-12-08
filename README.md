@@ -303,6 +303,17 @@ Keep deterministic code only where it materially helps the skills.
 - host-file apply helpers
 - backup and revert primitives
 
+### OpenCode
+
+OpenCode is not a host profile. It reads `~/.claude/skills` and project `AGENTS.md`/`CLAUDE.md`
+on its own, so those need nothing. It does not expand `@import` lines, so the account
+`~/.claude/CLAUDE.md` stub is empty to it, and it skips Claude agent files that carry a
+`model: sonnet` alias. `soft-harness opencode --account` (add `--dry-run` to preview) fills both gaps:
+it writes `~/.config/opencode/agents/<slug>.md` from `.harness/agents/{common,claude}` (subagent mode,
+model alias dropped, marked with `<!-- soft-harness:opencode-agent -->`; unmarked files are never touched)
+and adds `~/.codex/AGENTS.md` to the `instructions` array of `opencode.json` (plain JSON only).
+OpenCode caches config in its background service, so run `opencode service restart` afterwards.
+
 ### Unmanaged files in exported skill directories
 
 An exported skill directory such as `.claude/skills/<name>/` can hold files its

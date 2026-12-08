@@ -22,6 +22,8 @@ Commands:
   soft-harness origins import [opts]  Save LLM-found skill/agent origins into .harness/ (debug helper)
   soft-harness prompt --analyze       Print the legacy origin-research prompt (debug helper)
   soft-harness remember [options]     Internal memory helper that refreshes derived instruction files
+  soft-harness opencode [options]     Generate OpenCode agents from .harness/ and point opencode.json at
+                                      the account instructions (OpenCode reuses the Claude skills as-is)
   soft-harness revert --list          List available backups created by helper flows
   soft-harness revert <timestamp>     Restore files from a backup created by helper flows
   soft-harness help                   Show this message
@@ -76,6 +78,11 @@ Remember options:
   --title=<name>                     Entry title to create or update
   --content=<text>                   Entry body content
   --no-export                        Update harness truth without regenerating host outputs
+
+Opencode options:
+  --root=<path>                      Export for an explicit root instead of the current directory
+  --account                          Export for the current account home directory
+  --dry-run                          Report planned changes and write nothing
 
 Organize options:
   --partition-memory                 Classify Claude/Codex memory entries and apply migration
@@ -177,6 +184,11 @@ const COMMAND_SYNTAX = {
     organize: {
         booleans: ['--account', '--dry-run', '-n', '--explain', '--json', '--partition-memory', '--verbose'],
         values: ['--account-root=', '--root='],
+        maxPositionals: 0
+    },
+    opencode: {
+        booleans: ['--account', '--dry-run', '-n'],
+        values: ['--root='],
         maxPositionals: 0
     },
     remember: {
@@ -555,6 +567,20 @@ function runOrganize(args) {
     }
 }
 
+function runOpencode(args) {
+    const { exportOpencode, formatOpencodeReport } = require('./opencode');
+    try {
+        const dryRun = args.includes('--dry-run') || args.includes('-n');
+        const rootDir = resolveCommandRoot(process.cwd(), { account: args.includes('--account'), root: parseCommandRootArgs(args) });
+        process.stdout.write(formatOpencodeReport(exportOpencode(rootDir, { dryRun }), dryRun));
+        return 0;
+    } catch (error) {
+        process.stderr.write(`opencode failed: ${error.message}
+`);
+        return 1;
+    }
+}
+
 function runRevert(args) {
     const { runRevert: runRevertImpl } = require('./revert');
     if (args.includes('--list')) {
@@ -622,6 +648,8 @@ async function main(argv, io) {
             return runRemember(argv.slice(3));
         case 'organize':
             return runOrganize(argv.slice(3));
+        case 'opencode':
+            return runOpencode(argv.slice(3));
         case 'revert':
             return runRevert(argv.slice(3));
         default:
